@@ -535,6 +535,9 @@ static uint32_t getHighSlotId() {
     return temp;
 }
 
+// Optional: a platform with a driver for its NFC chip defines this. Writes the data into the chip, false on failure
+bool nfcStoreData(uint8_t dataType, const uint8_t *data, uint16_t len) __attribute__((weak));
+
 static uint8_t *getDataBlock(const uint16_t blockSize) {
     uint8_t partsThisBlock = 0;
     uint8_t blockAttempts = 0;
@@ -1053,6 +1056,19 @@ bool processAvailDataInfo(struct AvailDataInfo *avail) {
             wdt10s();
             if (uint8_t *blockbuffer = getDataBlock(avail->dataSize)) {
                 xferDataInfo.dataSize = 0;  // mark as transfer not pending
+                if (nfcStoreData) {
+                    // finish with the AP before touching the chip, so trouble with the chip can't block other transfers
+                    powerUp(INIT_RADIO);
+                    sendXferComplete();
+                    powerDown(INIT_RADIO);
+                    struct blockData *bd = (struct blockData *)blockbuffer;
+                    if (!nfcStoreData(xferDataInfo.dataType, bd->data, bd->size)) {
+                        // not stored: don't disregard the same data when the AP sends it again
+                        memset((void *)&xferDataInfo, 0, sizeof(struct AvailDataInfo));
+                    }
+                    free(blockbuffer);
+                    return true;
+                }
                 powerUp(INIT_I2C);
                 if (avail->dataType == DATATYPE_NFC_URL_DIRECT) {
                     // only one URL (handle NDEF records on the tag)
