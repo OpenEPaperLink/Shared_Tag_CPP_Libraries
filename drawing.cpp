@@ -136,17 +136,24 @@ void addCompressedFSImage(uint16_t x, uint16_t y, enum rotation ro, char *name) 
         y = temp;
     }
 
-    decompress *decomp = new decompress;
-    if (!decomp->openFromFile(name)) {
+    // DRAW_COMPRESSED items hold two streams, one per bitplane (see drawAddImage)
+    decompress **decomp = (decompress **)calloc(sizeof(decompress *) * 2, 1);
+    decomp[0] = new decompress;
+    if (!decomp[0]->openFromFile(name)) {
         delete di;
-        delete decomp;
+        delete decomp[0];
+        free(decomp);
         return;
     }
 
-    di->imageHeaderOffset = decomp->readByte(0);
+    di->imageHeaderOffset = decomp[0]->readByte(0);
 
     struct imageHeader imgheader;
-    decomp->getBlock(1, (uint8_t *)&imgheader, sizeof(struct imageHeader));
+    decomp[0]->getBlock(1, (uint8_t *)&imgheader, sizeof(struct imageHeader));
+    if (imgheader.bpp == 2) {
+        decomp[1] = new decompress;
+        decomp[1]->openFromFile(name);
+    }
 
     di->addItem((uint8_t *)decomp, imgheader.width, imgheader.height);
 
@@ -736,7 +743,9 @@ void drawItem::getYLine(uint8_t *line, uint16_t x, uint8_t c) {
             if ((x >= xpos) && (x < width + xpos)) {
                 uint32_t offset = this->imageHeaderOffset;
                 offset += c * height * widthBytes;
-                decompress *decomp = (decompress *)this->buffer;
+                // plane 0 or 1 as stored; pixels with both bits set are in both, there is no separate third layer here
+                if (c > 1) return;
+                decompress *decomp = ((decompress **)this->buffer)[0];
                 x -= xpos;
                 for (uint16_t curY = 0; curY < height; curY++) {
                     uint16_t curYMirrored = curY;
