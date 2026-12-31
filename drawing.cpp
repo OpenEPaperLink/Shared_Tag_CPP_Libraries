@@ -674,46 +674,35 @@ void drawItem::getXLine(uint8_t *line, uint16_t y, uint8_t c) {
     }
 }
 
+// One column of a RAM bitmap into a line of the display (items drawn across the display's lines): a pointer walks
+// down the column and a mask along the line, instead of an address and a bit computed for every pixel. The same
+// pixels as before (also "width - x" for a mirrored column), checked against the old code on random bitmaps.
+static void columnToLine(const uint8_t *buffer, uint16_t width, uint16_t height, uint16_t widthBytes, uint16_t x,
+                         int16_t ypos, bool mirrorH, bool mirrorV, bool clear, uint8_t *line) {
+    uint16_t col = mirrorV ? width - x : x;
+    const uint8_t bit = 0x80 >> (col & 7);
+    const uint8_t *p = buffer + (col >> 3) + (mirrorH ? 0 : (uint32_t)(height - 1) * widthBytes);
+    const int32_t step = mirrorH ? widthBytes : -(int32_t)widthBytes;
+    uint8_t *o = line + (ypos >> 3), om = 0x80 >> (ypos & 7);
+    for (uint16_t n = height; n; n--, p += step) {
+        if (*p & bit) {
+            if (clear)
+                *o &= ~om;
+            else
+                *o |= om;
+        }
+        if (!(om >>= 1)) om = 0x80, o++;
+    }
+}
+
 void drawItem::getYLine(uint8_t *line, uint16_t x, uint8_t c) {
     switch (type) {
         case DRAW_FONT:
         case DRAW_BUFFERED_1BPP:
-            if (c != color) return;
-            if ((x >= xpos) && (x < width + xpos)) {
-                x -= xpos;
-                for (uint16_t curY = 0; curY < height; curY++) {
-                    uint16_t curYMirrored = curY;
-                    if (!mirrorH) curYMirrored = height - 1 - curY;
-                    if (mirrorV) {
-                        if (buffer[((width - x) / 8) + (curYMirrored * widthBytes)] & (1 << (7 - ((width - x) % 8)))) {
-                            line[(curY + ypos) / 8] |= (1 << (7 - ((curY + ypos) % 8)));
-                        }
-                    } else {
-                        if (buffer[(x / 8) + (curYMirrored * widthBytes)] & (1 << (7 - (x % 8)))) {
-                            line[(curY + ypos) / 8] |= (1 << (7 - ((curY + ypos) % 8)));
-                        }
-                    }
-                }
-            }
-            break;
         case DRAW_MASK:
             if (c != color) return;
-            if ((x >= xpos) && (x < width + xpos)) {
-                x -= xpos;
-                for (uint16_t curY = 0; curY < height; curY++) {
-                    uint16_t curYMirrored = curY;
-                    if (!mirrorH) curYMirrored = height - 1 - curY;
-                    if (mirrorV) {
-                        if (buffer[((width - x) / 8) + (curYMirrored * widthBytes)] & (1 << (7 - ((width - x) % 8)))) {
-                            line[(curY + ypos) / 8] &= ~(1 << (7 - ((curY + ypos) % 8)));
-                        }
-                    } else {
-                        if (buffer[(x / 8) + (curYMirrored * widthBytes)] & (1 << (7 - (x % 8)))) {
-                            line[(curY + ypos) / 8] &= ~(1 << (7 - ((curY + ypos) % 8)));
-                        }
-                    }
-                }
-            }
+            if ((x >= xpos) && (x < width + xpos))
+                columnToLine(buffer, width, height, widthBytes, x - xpos, ypos, mirrorH, mirrorV, type == DRAW_MASK, line);
             break;
 #ifdef ENABLE_OEPLFS
         case DRAW_OEPLFS_1BPP:
