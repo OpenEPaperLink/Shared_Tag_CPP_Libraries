@@ -793,6 +793,10 @@ bool drawItem::addToList() {
             return true;
         };
     }
+    // OEPL2: the list is full. Every caller lets go of the item here: free it (and its buffer), else it leaks until
+    // a restart (a screen with too many items left the tag without memory for an image transfer)
+    printf("draw: list full, item dropped\n");
+    delete this;
     return false;
 }
 
